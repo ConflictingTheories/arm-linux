@@ -88,17 +88,38 @@ build_hello_init() {
     "
 }
 
-# Build GLES triangle (requires libraries on device)
+# Build framebuffer triangle game engine
 build_triangle() {
-    log_info "Building OpenGL ES triangle demo..."
-    # Note: This requires Mesa/Mali libraries on target device
-    # For now, we use the bare-metal hello_init as the init binary
+    log_info "Building framebuffer triangle game engine..."
     docker_run "
-        # Copy hello_init as our init binary
-        cp build/hello_init build/init
+        # Build the triangle demo with framebuffer support
+        aarch64-linux-gnu-gcc \
+            -static \
+            -O2 \
+            -o build/triangle \
+            src/triangle_fb.c \
+            -lm
+        
+        echo 'Triangle demo built:'
+        file build/triangle
+        ls -lh build/triangle
+        
+        # Use triangle as init
+        cp build/triangle build/init
         chmod +x build/init
         
         echo 'Init binary ready:'
+        file build/init
+    "
+}
+
+# Build simple init (hello world only)
+build_simple_init() {
+    log_info "Building simple init (hello world)..."
+    docker_run "
+        cp build/hello_init build/init
+        chmod +x build/init
+        echo 'Simple init ready:'
         file build/init
     "
 }
@@ -111,40 +132,32 @@ build_initramfs() {
     docker_run "
         rm -rf build/rootfs
         mkdir -p build/rootfs/{bin,sbin,dev,proc,sys,etc,lib,tmp,var,run}
+        mkdir -p build/rootfs/dev/dri
+        mkdir -p build/rootfs/dev/input
         
         # Copy init binary
         cp build/init build/rootfs/init
         chmod +x build/rootfs/init
         
-        # Create basic device nodes (if not using devtmpfs)
-        # These are just placeholders - devtmpfs will populate /dev at runtime
+        # Create console and null devices (basic ones kernel expects)
+        # Note: devtmpfs will create the real devices at runtime
+        mknod -m 666 build/rootfs/dev/null c 1 3 2>/dev/null || true
+        mknod -m 666 build/rootfs/dev/zero c 1 5 2>/dev/null || true
+        mknod -m 666 build/rootfs/dev/console c 5 1 2>/dev/null || true
+        mknod -m 666 build/rootfs/dev/tty c 5 0 2>/dev/null || true
+        mknod -m 666 build/rootfs/dev/fb0 c 29 0 2>/dev/null || true
         
-        # Create simple init wrapper script
-        cat > build/rootfs/sbin/init.sh << 'INITEOF'
-#!/bin/sh
-# Mount essential filesystems
-mount -t proc proc /proc
-mount -t sysfs sysfs /sys
-mount -t devtmpfs devtmpfs /dev
-
-# Create device directories
-mkdir -p /dev/dri
-mkdir -p /dev/input
-
-# Set hostname
-hostname rg353v
-
-# Run the main init binary
-exec /init
-INITEOF
-        chmod +x build/rootfs/sbin/init.sh
+        # Create a minimal /etc/inittab (not used since we run init directly)
+        echo 'console::respawn:/init' > build/rootfs/etc/inittab
         
-        # Pack initramfs
+        # Pack initramfs (using newc format for kernel)
         cd build/rootfs
         find . | cpio -o -H newc 2>/dev/null | gzip > ../initramfs.gz
         
         echo 'initramfs created:'
         ls -lh ../initramfs.gz
+        echo 'Contents:'
+        find . -type f | head -20
     "
     
     cp "${WORK_DIR}/initramfs.gz" "${OUTPUT_DIR}/"
@@ -421,8 +434,10 @@ usage() {
     echo "  kernel    - Build Linux kernel only"
     echo "  uboot     - Build U-Boot bootloader only"
     echo "  initramfs - Build initramfs only"
+    echo "  triangle  - Build triangle game engine and initramfs"
     echo "  image     - Create SD card image"
     echo "  quick     - Quick build (docker + initramfs only, for testing)"
+    echo "  qemu      - Run in QEMU emulator"
     echo ""
 }
 
@@ -431,6 +446,16 @@ case "${1:-all}" in
     docker)
         setup_dirs
         build_docker
+        ;;
+    triangle)
+        setup_dirs
+        build_hello_init
+        build_triangle
+        build_initramfs
+        log_info "Triangle demo built! Run './run_qemu.sh' to test"
+        ;;
+    qemu)
+        exec "${SCRIPT_DIR}/run_qemu.sh"
         ;;
     kernel)
         setup_dirs
