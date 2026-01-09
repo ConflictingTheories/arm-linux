@@ -96,21 +96,120 @@ build_triangle() {
         aarch64-linux-gnu-gcc \
             -static \
             -O2 \
-            -o build/triangle \
+            -o build/triangle_fb \
             src/triangle_fb.c \
             -lm
         
-        echo 'Triangle demo built:'
-        file build/triangle
-        ls -lh build/triangle
+        echo 'Triangle FB demo built:'
+        file build/triangle_fb
+        ls -lh build/triangle_fb
         
-        # Use triangle as init
-        cp build/triangle build/init
+        # Build the DRM-capable triangle demo (for QEMU virtio-gpu)
+        aarch64-linux-gnu-gcc \
+            -static \
+            -O2 \
+            -o build/triangle_drm \
+            src/triangle_drm.c \
+            -lm
+        
+        echo 'Triangle DRM demo built:'
+        file build/triangle_drm
+        ls -lh build/triangle_drm
+        
+        # Use DRM version as default init (works in both QEMU and real hardware)
+        cp build/triangle_drm build/init
         chmod +x build/init
+        
+        # Also copy both versions for manual testing
+        cp build/triangle_fb build/game_fb
+        cp build/triangle_drm build/game_drm
         
         echo 'Init binary ready:'
         file build/init
     "
+}
+
+# Build BusyBox for debug shell
+build_busybox() {
+    log_info "Building BusyBox for debug shell..."
+    docker_run "
+        cd build
+        
+        # Download BusyBox if not present
+        if [ ! -d busybox ]; then
+            wget -q https://busybox.net/downloads/busybox-1.36.1.tar.bz2
+            tar xjf busybox-1.36.1.tar.bz2
+            mv busybox-1.36.1 busybox
+            rm busybox-1.36.1.tar.bz2
+        fi
+        
+        cd busybox
+        
+        # Configure BusyBox with static build and minimal features
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+        
+        # Enable static linking
+        sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
+        
+        # Build
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j\$(nproc)
+        
+        # Install to a staging directory
+        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CONFIG_PREFIX=../busybox_install install
+        
+        echo 'BusyBox built:'
+        ls -lh busybox
+        file busybox
+    "
+}
+
+# Create debug initramfs with BusyBox
+build_debug_initramfs() {
+    log_info "Creating debug initramfs with BusyBox..."
+    
+    docker_run "
+        rm -rf build/rootfs_debug
+        mkdir -p build/rootfs_debug/{bin,sbin,usr/bin,usr/sbin,dev,proc,sys,etc,lib,tmp,var,run,root}
+        mkdir -p build/rootfs_debug/dev/dri
+        mkdir -p build/rootfs_debug/dev/input
+        
+        # Copy BusyBox and symlinks
+        cp -a build/busybox_install/* build/rootfs_debug/
+        
+        # Copy game engine binaries
+        cp build/triangle_drm build/rootfs_debug/game
+        cp build/triangle_fb build/rootfs_debug/game_fb
+        chmod +x build/rootfs_debug/game build/rootfs_debug/game_fb
+        
+        # Copy debug init script
+        cp src/debug_init.sh build/rootfs_debug/init
+        chmod +x build/rootfs_debug/init
+        
+        # Create device nodes
+        mknod -m 666 build/rootfs_debug/dev/null c 1 3 2>/dev/null || true
+        mknod -m 666 build/rootfs_debug/dev/zero c 1 5 2>/dev/null || true
+        mknod -m 666 build/rootfs_debug/dev/console c 5 1 2>/dev/null || true
+        mknod -m 666 build/rootfs_debug/dev/tty c 5 0 2>/dev/null || true
+        mknod -m 666 build/rootfs_debug/dev/fb0 c 29 0 2>/dev/null || true
+        
+        # Create /etc/passwd and /etc/group
+        echo 'root:x:0:0:root:/root:/bin/sh' > build/rootfs_debug/etc/passwd
+        echo 'root:x:0:' > build/rootfs_debug/etc/group
+        
+        # Pack debug initramfs
+        cd build/rootfs_debug
+        find . | cpio -o -H newc 2>/dev/null | gzip > ../initramfs_debug.gz
+        
+        echo 'Debug initramfs created:'
+        ls -lh ../initramfs_debug.gz
+        echo 'BusyBox applets:'
+        ls bin/ | wc -l
+        echo 'Contents (first 30 files):'
+        find . -type f | head -30
+    "
+    
+    cp "${WORK_DIR}/initramfs_debug.gz" "${OUTPUT_DIR}/"
+    log_info "Debug initramfs saved to ${OUTPUT_DIR}/initramfs_debug.gz"
 }
 
 # Build simple init (hello world only)
@@ -435,9 +534,11 @@ usage() {
     echo "  uboot     - Build U-Boot bootloader only"
     echo "  initramfs - Build initramfs only"
     echo "  triangle  - Build triangle game engine and initramfs"
+    echo "  debug     - Build debug image with BusyBox shell"
     echo "  image     - Create SD card image"
     echo "  quick     - Quick build (docker + initramfs only, for testing)"
     echo "  qemu      - Run in QEMU emulator"
+    echo "  qemu-debug - Run debug build in QEMU with shell"
     echo ""
 }
 
@@ -454,8 +555,42 @@ case "${1:-all}" in
         build_initramfs
         log_info "Triangle demo built! Run './run_qemu.sh' to test"
         ;;
+    debug)
+        setup_dirs
+        build_docker
+        build_hello_init
+        build_triangle
+        build_busybox
+        build_debug_initramfs
+        log_info ""
+        log_info "=========================================="
+        log_info "Debug build complete!"
+        log_info "=========================================="
+        log_info "Debug initramfs: ${OUTPUT_DIR}/initramfs_debug.gz"
+        log_info ""
+        log_info "To test: ./build.sh qemu-debug"
+        log_info ""
+        ;;
     qemu)
         exec "${SCRIPT_DIR}/run_qemu.sh"
+        ;;
+    qemu-debug)
+        # Run QEMU with debug initramfs
+        INITRAMFS="${OUTPUT_DIR}/initramfs_debug.gz"
+        if [ ! -f "${INITRAMFS}" ]; then
+            log_error "Debug initramfs not found. Run './build.sh debug' first."
+            exit 1
+        fi
+        log_info "Starting QEMU with debug build..."
+        qemu-system-aarch64 \
+            -M virt \
+            -cpu cortex-a55 \
+            -m 512M \
+            -kernel "${OUTPUT_DIR}/Image" \
+            -initrd "${INITRAMFS}" \
+            -append "console=ttyAMA0 rw" \
+            -nographic \
+            -device virtio-gpu-pci
         ;;
     kernel)
         setup_dirs

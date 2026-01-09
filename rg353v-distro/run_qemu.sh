@@ -30,7 +30,8 @@ echo ""
 
 # Run QEMU with ARM64 virt machine
 # - Uses virtio for simulated hardware
-# - Serial console for output (no graphics in basic mode)
+# - Serial console for output
+# - virtio-gpu-pci provides DRM device (/dev/dri/card0)
 # - 512MB RAM (enough for testing)
 
 qemu-system-aarch64 \
@@ -41,6 +42,7 @@ qemu-system-aarch64 \
     -initrd "${OUTPUT_DIR}/initramfs.gz" \
     -append "console=ttyAMA0 earlycon=pl011,0x09000000 root=/dev/ram rw panic=1" \
     -nographic \
+    -device virtio-gpu-pci \
     -no-reboot
 
 echo ""
