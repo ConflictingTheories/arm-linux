@@ -1,0 +1,372 @@
+/*
+ * Device Tree Source for Anbernic RG353V
+ * RK3566 based handheld game console
+ * 
+ * This is a reference/template DTB overlay for custom OS builds.
+ * It should be merged with the base rk3566.dtsi from the kernel.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/pwm/pwm.h>
+
+/ {
+    model = "Anbernic RG353V";
+    compatible = "anbernic,rg353v", "rockchip,rk3566";
+
+    aliases {
+        mmc0 = &sdhci;
+        mmc1 = &sdmmc0;
+    };
+
+    chosen {
+        stdout-path = "serial2:1500000n8";
+        /* Boot arguments for console */
+        bootargs = "console=ttyS2,1500000 root=/dev/ram rw earlycon";
+    };
+
+    /* 
+     * PWM Backlight Configuration
+     * Controls the LCD backlight via PWM
+     */
+    backlight: backlight {
+        compatible = "pwm-backlight";
+        pwms = <&pwm4 0 25000 0>;
+        brightness-levels = <0 4 8 16 32 64 128 255>;
+        default-brightness-level = <6>;
+        power-supply = <&vcc_sys>;
+        status = "okay";
+    };
+
+    /*
+     * GPIO Keys - Controller Buttons
+     * Maps physical buttons to Linux input events
+     */
+    gpio_keys_control: gpio-keys-control {
+        compatible = "gpio-keys";
+        autorepeat;
+        pinctrl-names = "default";
+        pinctrl-0 = <&btn_pins>;
+        
+        /* D-Pad */
+        button-dpad-up {
+            label = "DPAD-UP";
+            linux,code = <BTN_DPAD_UP>;
+            gpios = <&gpio3 RK_PA4 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-dpad-down {
+            label = "DPAD-DOWN";
+            linux,code = <BTN_DPAD_DOWN>;
+            gpios = <&gpio3 RK_PA3 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-dpad-left {
+            label = "DPAD-LEFT";
+            linux,code = <BTN_DPAD_LEFT>;
+            gpios = <&gpio3 RK_PA6 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-dpad-right {
+            label = "DPAD-RIGHT";
+            linux,code = <BTN_DPAD_RIGHT>;
+            gpios = <&gpio3 RK_PA5 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        /* Face Buttons (ABXY mapped to gamepad standard) */
+        button-a {
+            label = "BTN-A";
+            linux,code = <BTN_EAST>;
+            gpios = <&gpio3 RK_PC2 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-b {
+            label = "BTN-B";
+            linux,code = <BTN_SOUTH>;
+            gpios = <&gpio3 RK_PC3 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-x {
+            label = "BTN-X";
+            linux,code = <BTN_NORTH>;
+            gpios = <&gpio3 RK_PC0 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-y {
+            label = "BTN-Y";
+            linux,code = <BTN_WEST>;
+            gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        /* Shoulder Buttons */
+        button-l1 {
+            label = "BTN-L1";
+            linux,code = <BTN_TL>;
+            gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-r1 {
+            label = "BTN-R1";
+            linux,code = <BTN_TR>;
+            gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-l2 {
+            label = "BTN-L2";
+            linux,code = <BTN_TL2>;
+            gpios = <&gpio3 RK_PB3 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-r2 {
+            label = "BTN-R2";
+            linux,code = <BTN_TR2>;
+            gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        /* Thumbstick Buttons */
+        button-thumbl {
+            label = "BTN-THUMBL";
+            linux,code = <BTN_THUMBL>;
+            gpios = <&gpio3 RK_PA1 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-thumbr {
+            label = "BTN-THUMBR";
+            linux,code = <BTN_THUMBR>;
+            gpios = <&gpio3 RK_PA2 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        /* System Buttons */
+        button-start {
+            label = "BTN-START";
+            linux,code = <BTN_START>;
+            gpios = <&gpio3 RK_PB6 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-select {
+            label = "BTN-SELECT";
+            linux,code = <BTN_SELECT>;
+            gpios = <&gpio3 RK_PB5 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        /* Volume/Function Buttons */
+        button-vol-up {
+            label = "BTN-VOL-UP";
+            linux,code = <KEY_VOLUMEUP>;
+            gpios = <&gpio3 RK_PA7 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        button-vol-down {
+            label = "BTN-VOL-DOWN";
+            linux,code = <KEY_VOLUMEDOWN>;
+            gpios = <&gpio3 RK_PB0 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+        };
+
+        /* Power Button */
+        button-power {
+            label = "BTN-POWER";
+            linux,code = <KEY_POWER>;
+            gpios = <&gpio3 RK_PC4 GPIO_ACTIVE_LOW>;
+            debounce-interval = <20>;
+            wakeup-source;
+        };
+    };
+
+    /*
+     * Analog Sticks via ADC
+     * RG353V uses ADC for analog stick input
+     */
+    adc-joystick {
+        compatible = "adc-joystick";
+        io-channels = <&saradc 0>,  /* Left stick X */
+                      <&saradc 1>,  /* Left stick Y */
+                      <&saradc 2>,  /* Right stick X */
+                      <&saradc 3>;  /* Right stick Y */
+        poll-interval = <16>;  /* ~60Hz polling */
+        
+        axis@0 {
+            reg = <0>;
+            abs-range = <0 4095>;
+            abs-fuzz = <32>;
+            abs-flat = <200>;
+            linux,code = <ABS_X>;
+        };
+        
+        axis@1 {
+            reg = <1>;
+            abs-range = <0 4095>;
+            abs-fuzz = <32>;
+            abs-flat = <200>;
+            linux,code = <ABS_Y>;
+        };
+        
+        axis@2 {
+            reg = <2>;
+            abs-range = <0 4095>;
+            abs-fuzz = <32>;
+            abs-flat = <200>;
+            linux,code = <ABS_RX>;
+        };
+        
+        axis@3 {
+            reg = <3>;
+            abs-range = <0 4095>;
+            abs-fuzz = <32>;
+            abs-flat = <200>;
+            linux,code = <ABS_RY>;
+        };
+    };
+
+    /* Power supply regulators */
+    vcc_sys: vcc-sys {
+        compatible = "regulator-fixed";
+        regulator-name = "vcc_sys";
+        regulator-always-on;
+        regulator-boot-on;
+        regulator-min-microvolt = <5000000>;
+        regulator-max-microvolt = <5000000>;
+    };
+
+    vcc3v3_sys: vcc3v3-sys {
+        compatible = "regulator-fixed";
+        regulator-name = "vcc3v3_sys";
+        regulator-always-on;
+        regulator-boot-on;
+        regulator-min-microvolt = <3300000>;
+        regulator-max-microvolt = <3300000>;
+        vin-supply = <&vcc_sys>;
+    };
+};
+
+/* PWM for backlight */
+&pwm4 {
+    status = "okay";
+    pinctrl-names = "default";
+    pinctrl-0 = <&pwm4m0_pins>;
+};
+
+/* SAR ADC for analog sticks */
+&saradc {
+    status = "okay";
+    vref-supply = <&vcc3v3_sys>;
+};
+
+/* UART2 for debug console */
+&uart2 {
+    status = "okay";
+    pinctrl-names = "default";
+    pinctrl-0 = <&uart2m0_xfer>;
+};
+
+/* GPU (Mali-G52) */
+&gpu {
+    status = "okay";
+    mali-supply = <&vdd_gpu>;
+};
+
+/* 
+ * Display - DSI Panel
+ * NV3051D based panel used in RG353V
+ */
+&dsi0 {
+    status = "okay";
+    
+    panel@0 {
+        compatible = "newvision,nv3051d";
+        reg = <0>;
+        backlight = <&backlight>;
+        reset-gpios = <&gpio4 RK_PA0 GPIO_ACTIVE_LOW>;
+        vdd-supply = <&vcc3v3_sys>;
+        
+        port {
+            panel_in_dsi: endpoint {
+                remote-endpoint = <&dsi0_out_panel>;
+            };
+        };
+    };
+    
+    ports {
+        port@1 {
+            dsi0_out_panel: endpoint {
+                remote-endpoint = <&panel_in_dsi>;
+            };
+        };
+    };
+};
+
+/* SD Card (external) */
+&sdmmc0 {
+    status = "okay";
+    bus-width = <4>;
+    cap-sd-highspeed;
+    disable-wp;
+    pinctrl-names = "default";
+    pinctrl-0 = <&sdmmc0_bus4 &sdmmc0_clk &sdmmc0_cmd>;
+    vmmc-supply = <&vcc3v3_sys>;
+};
+
+/* eMMC (internal storage) */
+&sdhci {
+    status = "okay";
+    bus-width = <8>;
+    mmc-hs200-1_8v;
+    non-removable;
+    pinctrl-names = "default";
+    pinctrl-0 = <&emmc_bus8 &emmc_clk &emmc_cmd>;
+};
+
+/* Pin control definitions */
+&pinctrl {
+    buttons {
+        btn_pins: btn-pins {
+            rockchip,pins =
+                /* D-Pad */
+                <3 RK_PA3 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
+                /* Face buttons */
+                <3 RK_PC0 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PC1 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PC2 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PC3 RK_FUNC_GPIO &pcfg_pull_up>,
+                /* Shoulder buttons */
+                <3 RK_PB1 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PB2 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PB3 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PB4 RK_FUNC_GPIO &pcfg_pull_up>,
+                /* System buttons */
+                <3 RK_PB5 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PB6 RK_FUNC_GPIO &pcfg_pull_up>,
+                /* Volume */
+                <3 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>,
+                /* Power */
+                <3 RK_PC4 RK_FUNC_GPIO &pcfg_pull_up>,
+                /* Thumbsticks */
+                <3 RK_PA1 RK_FUNC_GPIO &pcfg_pull_up>,
+                <3 RK_PA2 RK_FUNC_GPIO &pcfg_pull_up>;
+        };
+    };
+};
