@@ -7,6 +7,14 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUTPUT_DIR="${SCRIPT_DIR}/output"
 
+# Use debug initramfs if available, otherwise regular
+if [ -f "${OUTPUT_DIR}/initramfs_debug.gz" ]; then
+    INITRAMFS="${OUTPUT_DIR}/initramfs_debug.gz"
+    echo "Using debug initramfs with BusyBox shell"
+else
+    INITRAMFS="${OUTPUT_DIR}/initramfs.gz"
+fi
+
 # Check for required files
 if [ ! -f "${OUTPUT_DIR}/Image" ]; then
     echo "Error: Kernel not found at ${OUTPUT_DIR}/Image"
@@ -14,33 +22,38 @@ if [ ! -f "${OUTPUT_DIR}/Image" ]; then
     exit 1
 fi
 
-if [ ! -f "${OUTPUT_DIR}/initramfs.gz" ]; then
-    echo "Error: initramfs not found at ${OUTPUT_DIR}/initramfs.gz"
-    echo "Run './build.sh init' first"
+if [ ! -f "${INITRAMFS}" ]; then
+    echo "Error: initramfs not found"
+    echo "Run './build.sh triangle' or './build.sh debug' first"
     exit 1
 fi
 
 echo "=== RG353V QEMU Test Environment (Graphics Mode) ==="
 echo ""
-echo "A window will open showing the emulated display."
+echo "A QEMU window will open showing the emulated display."
 echo "Console output will also appear in this terminal."
-echo "Close the QEMU window to exit."
+echo ""
+echo "Controls:"
+echo "  - Close QEMU window to exit"
+echo "  - Ctrl+Alt+G to grab/release mouse"
+echo "  - Ctrl+Alt+F to toggle fullscreen"
 echo ""
 
 # Run QEMU with virtio-gpu for graphics
-# - virtio-gpu provides a virtual GPU with framebuffer
-# - 640x480 to match RG353V display resolution
+# - virtio-gpu provides a virtual GPU with DRM support
+# - 640x480 to approximate RG353V display resolution
 # - Serial console still available for debugging
+# - cocoa display for macOS native window
 
 qemu-system-aarch64 \
     -machine virt \
     -cpu cortex-a55 \
     -m 512M \
     -kernel "${OUTPUT_DIR}/Image" \
-    -initrd "${OUTPUT_DIR}/initramfs.gz" \
-    -append "console=ttyAMA0 earlycon=pl011,0x09000000 root=/dev/ram rw panic=1" \
+    -initrd "${INITRAMFS}" \
+    -append "console=ttyAMA0 root=/dev/ram rw" \
     -device virtio-gpu-pci \
-    -display default,show-cursor=on \
+    -display cocoa \
     -serial stdio \
     -no-reboot
 

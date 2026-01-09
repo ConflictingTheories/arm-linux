@@ -291,6 +291,14 @@ configure_kernel() {
         ./scripts/config --enable CONFIG_ROCKCHIP_VOP2
         ./scripts/config --enable CONFIG_DRM_PANFROST
         
+        # QEMU virtio-gpu support (for local testing)
+        ./scripts/config --enable CONFIG_DRM_VIRTIO_GPU
+        ./scripts/config --enable CONFIG_VIRTIO
+        ./scripts/config --enable CONFIG_VIRTIO_PCI
+        ./scripts/config --enable CONFIG_VIRTIO_MMIO
+        ./scripts/config --enable CONFIG_DRM_FBDEV_EMULATION
+        ./scripts/config --set-val CONFIG_DRM_FBDEV_OVERALLOC 100
+        
         # Display panel
         ./scripts/config --enable CONFIG_DRM_PANEL
         ./scripts/config --enable CONFIG_DRM_PANEL_SIMPLE
