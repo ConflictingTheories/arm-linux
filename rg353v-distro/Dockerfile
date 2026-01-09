@@ -40,6 +40,9 @@ RUN dpkg --add-architecture arm64 && \
         libpython3-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Python packages for U-Boot (pyelftools for ELF parsing)
+RUN pip3 install pyelftools
+
 # Set cross-compile environment variables
 ENV ARCH=arm64
 ENV CROSS_COMPILE=aarch64-linux-gnu-

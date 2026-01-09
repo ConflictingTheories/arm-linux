@@ -16,17 +16,18 @@ SRC_DIR="${SCRIPT_DIR}/src"
 DOCKER_IMAGE="rg353v-toolchain"
 
 # Kernel configuration
-KERNEL_REPO="https://github.com/rockchip-linux/kernel.git"
-KERNEL_BRANCH="develop-5.10"
+# Using mainline kernel with Rockchip support (better toolchain compatibility)
+KERNEL_REPO="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
+KERNEL_BRANCH="linux-6.6.y"
 KERNEL_DIR="${WORK_DIR}/kernel"
 
-# U-Boot configuration
-UBOOT_REPO="https://github.com/rockchip-linux/u-boot.git"
-UBOOT_BRANCH="next-dev"
+# U-Boot configuration (mainline with Anbernic support)
+UBOOT_REPO="https://github.com/u-boot/u-boot.git"
+UBOOT_BRANCH="v2024.10"
 UBOOT_DIR="${WORK_DIR}/u-boot"
 
 # RK3566 specific
-DEFCONFIG="rockchip_linux_defconfig"
+DEFCONFIG="defconfig"
 DTB_NAME="rk3566-anbernic-rg353v.dtb"
 
 # Colors for output
@@ -166,28 +167,34 @@ configure_kernel() {
     docker_run "
         cd build/kernel
         
-        # Use Rockchip defconfig as base
+        # Use default ARM64 defconfig as base
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- ${DEFCONFIG}
+        
+        # Enable Rockchip platform
+        ./scripts/config --enable CONFIG_ARCH_ROCKCHIP
         
         # Enable required features for our use case
         ./scripts/config --enable CONFIG_DRM
         ./scripts/config --enable CONFIG_DRM_ROCKCHIP
+        ./scripts/config --enable CONFIG_ROCKCHIP_VOP2
         ./scripts/config --enable CONFIG_DRM_PANFROST
-        ./scripts/config --enable CONFIG_DRM_GBM
+        
+        # Display panel
+        ./scripts/config --enable CONFIG_DRM_PANEL
+        ./scripts/config --enable CONFIG_DRM_PANEL_SIMPLE
+        ./scripts/config --enable CONFIG_DRM_PANEL_EDP
+        ./scripts/config --module CONFIG_DRM_PANEL_NEWVISION_NV3051D
         
         # Input
         ./scripts/config --enable CONFIG_INPUT
         ./scripts/config --enable CONFIG_INPUT_EVDEV
         ./scripts/config --enable CONFIG_KEYBOARD_GPIO
         ./scripts/config --enable CONFIG_INPUT_JOYSTICK
+        ./scripts/config --enable CONFIG_JOYSTICK_ADC
         
         # Backlight
         ./scripts/config --enable CONFIG_BACKLIGHT_CLASS_DEVICE
         ./scripts/config --enable CONFIG_BACKLIGHT_PWM
-        
-        # GPU
-        ./scripts/config --enable CONFIG_MALI_MIDGARD
-        ./scripts/config --enable CONFIG_MALI_PLATFORM_NAME=\"rk\"
         
         # Devtmpfs
         ./scripts/config --enable CONFIG_DEVTMPFS
@@ -200,6 +207,30 @@ configure_kernel() {
         # PWM
         ./scripts/config --enable CONFIG_PWM
         ./scripts/config --enable CONFIG_PWM_ROCKCHIP
+        
+        # ADC for analog sticks
+        ./scripts/config --enable CONFIG_IIO
+        ./scripts/config --enable CONFIG_ROCKCHIP_SARADC
+        
+        # Storage
+        ./scripts/config --enable CONFIG_MMC
+        ./scripts/config --enable CONFIG_MMC_SDHCI
+        ./scripts/config --enable CONFIG_MMC_SDHCI_PLTFM
+        ./scripts/config --enable CONFIG_MMC_DW
+        ./scripts/config --enable CONFIG_MMC_DW_ROCKCHIP
+        
+        # Serial console
+        ./scripts/config --enable CONFIG_SERIAL_8250
+        ./scripts/config --enable CONFIG_SERIAL_8250_CONSOLE
+        ./scripts/config --enable CONFIG_SERIAL_8250_DW
+        
+        # Clocks
+        ./scripts/config --enable CONFIG_COMMON_CLK_ROCKCHIP
+        
+        # Regulators
+        ./scripts/config --enable CONFIG_REGULATOR
+        ./scripts/config --enable CONFIG_REGULATOR_FIXED_VOLTAGE
+        ./scripts/config --enable CONFIG_REGULATOR_RK808
         
         # Update config
         make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
@@ -231,37 +262,54 @@ build_kernel() {
 
 # Clone U-Boot source
 clone_uboot() {
-    if [ ! -d "${UBOOT_DIR}" ]; then
-        log_info "Cloning U-Boot..."
-        git clone --depth 1 -b "${UBOOT_BRANCH}" "${UBOOT_REPO}" "${UBOOT_DIR}"
-    else
-        log_info "U-Boot source already exists at ${UBOOT_DIR}"
-    fi
+    # U-Boot will be cloned inside Docker due to symlink issues on macOS
+    log_info "U-Boot will be cloned inside Docker container during build"
 }
 
 # Build U-Boot
 build_uboot() {
-    log_info "Building U-Boot for RK3566..."
-    docker_run "
-        cd build/u-boot
-        
-        # Configure for RK3566 EVB (closest to RG353V)
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- rk3566-evb_defconfig
-        
-        # Build
-        make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j\$(nproc)
-    "
+    log_info "Building U-Boot for RK3566 (inside Docker)..."
     
-    # Copy U-Boot artifacts
-    if [ -f "${UBOOT_DIR}/u-boot.bin" ]; then
-        cp "${UBOOT_DIR}/u-boot.bin" "${OUTPUT_DIR}/"
-    fi
-    if [ -f "${UBOOT_DIR}/idbloader.img" ]; then
-        cp "${UBOOT_DIR}/idbloader.img" "${OUTPUT_DIR}/"
-    fi
-    if [ -f "${UBOOT_DIR}/u-boot.itb" ]; then
-        cp "${UBOOT_DIR}/u-boot.itb" "${OUTPUT_DIR}/"
-    fi
+    # U-Boot needs symlinks that don't work on macOS volumes, so we build entirely in Docker
+    docker run --rm \
+        -v "$(pwd)/output:/output" \
+        "${DOCKER_IMAGE}" /bin/bash -c "
+        set -e
+        
+        cd /tmp
+        
+        # Clone Rockchip rkbin for proprietary blobs (DDR init, ATF)
+        echo 'Fetching Rockchip proprietary blobs...'
+        git clone --depth 1 https://github.com/rockchip-linux/rkbin.git
+        
+        # Find the appropriate blobs for RK3566
+        ROCKCHIP_TPL=\$(find rkbin -name 'rk3566_ddr_*.bin' | sort -r | head -1)
+        BL31=\$(find rkbin -name 'rk3568_bl31_*.elf' | sort -r | head -1)
+        
+        echo \"Using TPL: \$ROCKCHIP_TPL\"
+        echo \"Using BL31: \$BL31\"
+        
+        # Clone U-Boot to /tmp (inside container filesystem, not mounted volume)
+        git clone --depth 1 -b master https://source.denx.de/u-boot/u-boot.git
+        cd u-boot
+        
+        # Configure for Anbernic RG353/RG503 series
+        make CROSS_COMPILE=aarch64-linux-gnu- anbernic-rgxx3-rk3566_defconfig
+        
+        # Build with proprietary blobs
+        make CROSS_COMPILE=aarch64-linux-gnu- \\
+             ROCKCHIP_TPL=../\$ROCKCHIP_TPL \\
+             BL31=../\$BL31 \\
+             -j\$(nproc)
+        
+        # Copy artifacts to output
+        cp -v u-boot-rockchip.bin /output/ 2>/dev/null || true
+        cp -v u-boot.bin /output/ 2>/dev/null || true
+        cp -v idbloader.img /output/ 2>/dev/null || true
+        cp -v u-boot.itb /output/ 2>/dev/null || true
+        
+        echo 'U-Boot build complete!'
+    "
     
     log_info "U-Boot saved to ${OUTPUT_DIR}/"
 }
@@ -271,32 +319,77 @@ create_image() {
     log_info "Creating bootable SD card image..."
     
     IMAGE_FILE="${OUTPUT_DIR}/rg353v-linux.img"
-    IMAGE_SIZE="256M"
     
+    # Create image with U-Boot written (doesn't need privileged)
     docker_run "
-        # Create empty image
-        dd if=/dev/zero of=output/rg353v-linux.img bs=1M count=256
+        cd output
         
-        # Create partition table
-        parted -s output/rg353v-linux.img mklabel gpt
+        # Create 256MB image
+        dd if=/dev/zero of=rg353v-linux.img bs=1M count=256
         
-        # Create partitions:
-        # 1. U-Boot SPL area (raw, no partition) - first 16MB reserved
-        # 2. Boot partition (FAT32) - kernel, dtb, initramfs
-        # 3. Root partition (ext4) - optional for future use
+        # Write U-Boot to image (Rockchip layout)
+        # idbloader.img goes at sector 64 (32KB offset)
+        dd if=idbloader.img of=rg353v-linux.img seek=64 conv=notrunc
         
-        parted -s output/rg353v-linux.img mkpart boot fat32 16MiB 128MiB
-        parted -s output/rg353v-linux.img mkpart rootfs ext4 128MiB 100%
-        parted -s output/rg353v-linux.img set 1 boot on
+        # u-boot.itb goes at sector 16384 (8MB offset)  
+        dd if=u-boot.itb of=rg353v-linux.img seek=16384 conv=notrunc
         
-        echo 'Partition table created'
+        # Create partition table (starting after U-Boot area)
+        parted -s rg353v-linux.img mklabel gpt
+        
+        # Boot partition starts at 16MB (after U-Boot)
+        parted -s rg353v-linux.img mkpart boot fat32 16MiB 128MiB
+        parted -s rg353v-linux.img mkpart rootfs ext4 128MiB 100%
+        parted -s rg353v-linux.img set 1 boot on
+        
+        echo 'Base image with U-Boot created!'
     "
     
+    # Create extlinux config
+    mkdir -p "${OUTPUT_DIR}/extlinux"
+    cat > "${OUTPUT_DIR}/extlinux/extlinux.conf" << 'EXTLINUX'
+TIMEOUT 30
+DEFAULT rg353v
+
+LABEL rg353v
+    MENU LABEL RG353V Minimal Linux
+    LINUX /Image
+    FDT /rk3566.dtb
+    INITRD /initramfs.gz
+    APPEND console=ttyS2,1500000 earlycon=uart8250,mmio32,0xfe660000 root=/dev/ram rw
+EXTLINUX
+    
+    log_info ""
+    log_info "=========================================="
     log_info "SD card image created at ${IMAGE_FILE}"
-    log_info "Image layout:"
-    log_info "  0-16MB: U-Boot loader area"
-    log_info "  16-128MB: Boot partition (kernel, DTB, initramfs)"
-    log_info "  128MB+: Root filesystem"
+    log_info "=========================================="
+    log_info ""
+    log_info "To complete setup, run these commands on Linux:"
+    log_info ""
+    log_info "  # Attach loop device"
+    log_info "  sudo losetup -P /dev/loop0 ${IMAGE_FILE}"
+    log_info ""
+    log_info "  # Format boot partition"
+    log_info "  sudo mkfs.vfat -F 32 -n BOOT /dev/loop0p1"
+    log_info ""
+    log_info "  # Mount and copy files"
+    log_info "  sudo mount /dev/loop0p1 /mnt"
+    log_info "  sudo cp ${OUTPUT_DIR}/Image /mnt/"
+    log_info "  sudo cp ${OUTPUT_DIR}/rk3566.dtb /mnt/"
+    log_info "  sudo cp ${OUTPUT_DIR}/initramfs.gz /mnt/"
+    log_info "  sudo mkdir -p /mnt/extlinux"
+    log_info "  sudo cp ${OUTPUT_DIR}/extlinux/extlinux.conf /mnt/extlinux/"
+    log_info "  sudo umount /mnt"
+    log_info "  sudo losetup -d /dev/loop0"
+    log_info ""
+    log_info "  # Flash to SD card"
+    log_info "  sudo dd if=${IMAGE_FILE} of=/dev/sdX bs=4M status=progress"
+    log_info ""
+    log_info "OR: Flash directly to SD card and copy boot files:"
+    log_info ""
+    log_info "  sudo dd if=${IMAGE_FILE} of=/dev/sdX bs=4M status=progress"
+    log_info "  # Then mount /dev/sdX1 and copy boot files"
+    log_info ""
 }
 
 # Create boot configuration

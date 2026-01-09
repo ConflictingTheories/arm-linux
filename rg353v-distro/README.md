@@ -3,6 +3,26 @@
 A minimal, custom Linux distribution for the Anbernic RG353V handheld game console.
 This is designed to boot directly into a custom game engine using OpenGL ES 2.0.
 
+## ✅ Build Status
+
+**Successfully built and ready to flash!**
+
+| Component | Status | Size |
+|-----------|--------|------|
+| Docker Toolchain | ✅ Built | Ubuntu 22.04 + aarch64-linux-gnu |
+| Linux Kernel | ✅ Built | 41MB (mainline 6.6.y) |
+| U-Boot | ✅ Built | 2MB ITB + 196KB idbloader |
+| Init | ✅ Built | 1.3KB (bare-metal hello world) |
+| SD Card Image | ✅ Ready | 256MB |
+
+### Quick Flash (macOS)
+
+```bash
+diskutil list                                    # Find your SD card
+diskutil unmountDisk /dev/diskN                  # Unmount it
+sudo dd if=output/rg353v-linux.img of=/dev/rdiskN bs=4m  # Flash
+```
+
 ## Overview
 
 This project builds a bare-metal Linux system that:
